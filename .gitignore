@@ -1,0 +1,32 @@
+# Virtual Environment
+.venv/
+
+# Environment Variables
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Logs
+logs/
+*.log
+
+# Streamlit Cache
+.streamlit/
+
+# Pytest
+.pytest_cache/
+
+# Coverage
+.coverage
+
+# Jupyter
+.ipynb_checkpoints/
