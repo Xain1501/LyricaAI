@@ -2,6 +2,9 @@ import time
 import streamlit as st
 from agent import run_agent
 
+MAX_CHARS = 250
+MIN_CHARS = 15
+
 st.set_page_config(
     page_title="LyricaAI",
     page_icon="🎵",
@@ -19,8 +22,27 @@ lyrics = st.text_area(
     "Lyrics",
     placeholder="Paste a lyric or type what you remember...",
     height=140,
+    max_chars=MAX_CHARS,
     label_visibility="collapsed"
 )
+
+char_count = len(lyrics)
+remaining = MAX_CHARS - char_count
+
+left, right = st.columns([3, 1])
+
+with left:
+    if char_count == 0:
+        st.caption("💡 Two lines of lyrics usually produce the most accurate results.")
+    elif char_count < MIN_CHARS:
+        st.caption(f"⚠ Add at least {MIN_CHARS - char_count} more characters.")
+    elif char_count < 80:
+        st.caption("💡 More distinctive lyrics improve identification accuracy.")
+    else:
+        st.caption("✅ Great! You have enough lyrics for a reliable search.")
+
+with right:
+    st.caption(f"**{char_count}/{MAX_CHARS}**")
 
 search = st.button(
     "🎵 Identify Song",
@@ -33,19 +55,21 @@ if search:
     if not lyrics.strip():
         st.warning("Please enter a few lyrics before searching.")
 
+    elif len(lyrics.strip()) < MIN_CHARS:
+        st.warning(f"Please enter at least {MIN_CHARS} characters.")
+
     else:
 
         status = st.empty()
 
-        status.info("🔎 Searching lyrics...")
-        time.sleep(0.3)
+        status.info("🔎 Understanding your lyrics...")
+        time.sleep(0.25)
 
-        status.info("🌐 Finding matching songs...")
-
+        status.info("🌐 Searching multiple music sources...")
         result = run_agent(lyrics)
 
-        status.info("📊 Ranking candidates...")
-        time.sleep(0.3)
+        status.info("📊 Comparing and ranking matches...")
+        time.sleep(0.25)
 
         status.success("✅ Search Complete")
 
@@ -88,22 +112,17 @@ if search:
                     label = "Weak Match"
                     badge = "🔴"
 
-                medal = medals[index] if index < 3 else f"#{index+1}"
+                medal = medals[index] if index < 3 else f"#{index + 1}"
 
                 with st.container(border=True):
 
-                    left, right = st.columns([5,1])
+                    left, right = st.columns([5, 1])
 
                     with left:
-
-                        st.markdown(
-                            f"### {medal} {song['song']}"
-                        )
-
+                        st.markdown(f"### {medal} {song['song']}")
                         st.write(song["artist"])
 
                     with right:
-
                         st.metric(
                             "Confidence",
                             f"{confidence}%"
@@ -111,9 +130,7 @@ if search:
 
                     st.progress(confidence / 100)
 
-                    st.markdown(
-                        f"**{badge} {label}**"
-                    )
+                    st.markdown(f"**{badge} {label}**")
 
                     if st.button(
                         "View Details",

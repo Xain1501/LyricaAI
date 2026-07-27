@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 from smolagents import CodeAgent, OpenAIServerModel, DuckDuckGoSearchTool
+import re
 
 load_dotenv()
 
@@ -198,13 +199,45 @@ agent = CodeAgent(
     verbosity_level=2,
     additional_authorized_imports=[],
 )
+
+
+def normalize_lyrics(text: str) -> str:
+    text = text.strip().lower()
+
+    text = re.sub(r"(.)\1{2,}", r"\1\1", text)
+
+    text = re.sub(r"[^\w\s']", " ", text)
+
+    text = re.sub(r"\s+", " ", text)
+
+    return text
+
+
+
 def run_agent(query: str):
+
+    normalized_query = normalize_lyrics(query)
+
     prompt = f"""
 {SYSTEM_PROMPT}
 
-USER LYRICS
+# USER LYRICS
 
-{query}
+{normalized_query}
+
+The lyrics may have originally been sung rather than typed.
+
+Treat repeated letters, elongated words, missing punctuation, minor spelling mistakes,
+phonetic spellings and speech-to-text artifacts as variations of the intended lyric.
+
+When searching:
+- Prefer distinctive lyric phrases.
+- Ignore unnecessary punctuation.
+- Treat elongated words as their intended spelling.
+- Do not let repeated letters change the meaning.
+- Rank every unique candidate by confidence.
+
+Return the final answer using the required output format.
 """
 
     result = agent.run(prompt)
