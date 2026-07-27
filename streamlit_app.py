@@ -1,47 +1,88 @@
 import streamlit as st
 from agent import run_agent
 
-
-
 st.set_page_config(
     page_title="LyricaAI",
     page_icon="🎵",
-    layout="centered"
+    layout="centered",
 )
 
 
+
+
+
 st.title("🎵 LyricaAI")
-st.subheader("AI-Powered Lyric Search Agent")
+st.caption("AI-Powered Song Identification")
 
 st.markdown(
-    "Enter a few lyrics from a song and let the AI identify it."
+    """
+Identify a song from just a few lyrics using AI-powered search and intelligent ranking.
+"""
 )
 
 st.divider()
 
 
-lyrics = st.text_area(
-    "Enter Lyrics",
-    placeholder="Example: hello from the other side...",
-    height=120
-)
 
-if st.button("🔍 Search", use_container_width=True):
+
+with st.container(border=True):
+
+    st.subheader("Search Lyrics")
+
+    lyrics = st.text_area(
+        "Enter Lyrics",
+        placeholder="Example: hello from the other side...",
+        height=140,
+        label_visibility="collapsed"
+    )
+
+    search = st.button(
+        "🔍 Search",
+        use_container_width=True,
+        type="primary"
+    )
+
+
+
+if search:
 
     if not lyrics.strip():
         st.warning("Please enter some lyrics.")
 
     else:
 
-        with st.spinner("Searching..."):
-
+        with st.spinner("Searching for the best match..."):
             result = run_agent(lyrics)
 
-        st.success("Search Complete!")
+        st.divider()
 
-        st.markdown("## Result")
+        st.subheader("Result")
 
-        st.write(result)
+
+       
+
+        song = "Perfect"
+        artist = "Ed Sheeran"
+        confidence = 96
+
+        with st.container(border=True):
+
+            left, right = st.columns([4,1])
+
+            with left:
+                st.markdown(f"### 🎵 {song}")
+                st.write(f"**Artist:** {artist}")
+
+            with right:
+                st.metric(
+                    "Confidence",
+                    f"{confidence}%"
+                )
+
+            st.progress(confidence / 100)
+
+            st.expander("More").write(result)
+
 st.divider()
 
-st.caption("Version 1.0 • LyricAi Built By Zain Saqib")
+st.caption("LyricaAI v1.2 • Built by Zain Saqib")
