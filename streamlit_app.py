@@ -1,87 +1,142 @@
+import time
 import streamlit as st
 from agent import run_agent
 
 st.set_page_config(
     page_title="LyricaAI",
     page_icon="🎵",
-    layout="centered",
+    layout="centered"
 )
-
-
-
-
 
 st.title("🎵 LyricaAI")
-st.caption("AI-Powered Song Identification")
+st.caption("Identify songs from just a few lyrics using AI-powered search and confidence-based ranking.")
 
-st.markdown(
-    """
-Identify a song from just a few lyrics using AI-powered search and intelligent ranking.
-"""
-)
+st.write("Paste a lyric below and LyricaAI will search, compare, and rank the most likely matches.")
 
 st.divider()
 
+lyrics = st.text_area(
+    "Lyrics",
+    placeholder="Paste a lyric or type what you remember...",
+    height=140,
+    label_visibility="collapsed"
+)
 
-
-
-with st.container(border=True):
-
-    st.subheader("Search Lyrics")
-
-    lyrics = st.text_area(
-        "Enter Lyrics",
-        placeholder="Example: hello from the other side...",
-        height=140,
-        label_visibility="collapsed"
-    )
-
-    search = st.button(
-        "🔍 Search",
-        use_container_width=True,
-        type="primary"
-    )
-
-
+search = st.button(
+    "🎵 Identify Song",
+    use_container_width=True,
+    type="primary"
+)
 
 if search:
 
     if not lyrics.strip():
-        st.warning("Please enter some lyrics.")
+        st.warning("Please enter a few lyrics before searching.")
 
     else:
 
-        with st.spinner("Searching for the best match..."):
-            result = run_agent(lyrics)
+        status = st.empty()
+
+        status.info("🔎 Searching lyrics...")
+        time.sleep(0.3)
+
+        status.info("🌐 Finding matching songs...")
+
+        result = run_agent(lyrics)
+
+        status.info("📊 Ranking candidates...")
+        time.sleep(0.3)
+
+        status.success("✅ Search Complete")
 
         st.divider()
 
-        st.subheader("Result")
+        if result["status"] == "FOUND":
 
+            results = sorted(
+                result["results"],
+                key=lambda x: x["confidence"],
+                reverse=True
+            )
 
-       
+            st.subheader(f"Ranked Matches ({len(results)})")
 
-        song = "Perfect"
-        artist = "Ed Sheeran"
-        confidence = 96
+            if len(results) > 1 and (
+                results[0]["confidence"] - results[1]["confidence"] <= 5
+            ):
+                st.warning("⚠ Multiple strong matches were found.")
 
-        with st.container(border=True):
+            medals = ["🥇", "🥈", "🥉"]
 
-            left, right = st.columns([4,1])
+            for index, song in enumerate(results):
 
-            with left:
-                st.markdown(f"### 🎵 {song}")
-                st.write(f"**Artist:** {artist}")
+                confidence = song["confidence"]
 
-            with right:
-                st.metric(
-                    "Confidence",
-                    f"{confidence}%"
+                if confidence >= 95:
+                    label = "Verified Match"
+                    badge = "🟢"
+
+                elif confidence >= 80:
+                    label = "Strong Match"
+                    badge = "🔵"
+
+                elif confidence >= 65:
+                    label = "Possible Match"
+                    badge = "🟠"
+
+                else:
+                    label = "Weak Match"
+                    badge = "🔴"
+
+                medal = medals[index] if index < 3 else f"#{index+1}"
+
+                with st.container(border=True):
+
+                    left, right = st.columns([5,1])
+
+                    with left:
+
+                        st.markdown(
+                            f"### {medal} {song['song']}"
+                        )
+
+                        st.write(song["artist"])
+
+                    with right:
+
+                        st.metric(
+                            "Confidence",
+                            f"{confidence}%"
+                        )
+
+                    st.progress(confidence / 100)
+
+                    st.markdown(
+                        f"**{badge} {label}**"
+                    )
+
+                    if st.button(
+                        "View Details",
+                        key=f"details_{index}",
+                        use_container_width=True
+                    ):
+                        st.info(
+                            "Song details will be available in Version 1.3."
+                        )
+
+        else:
+
+            with st.container(border=True):
+
+                st.markdown("## ❌ No Match Found")
+
+                st.write(
+                    "We couldn't confidently identify a song using the provided lyrics."
                 )
 
-            st.progress(confidence / 100)
-
-            st.expander("More").write(result)
+                st.info(
+                    "Try entering a longer lyric or a more distinctive line."
+                )
 
 st.divider()
 
