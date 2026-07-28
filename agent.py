@@ -11,236 +11,175 @@ model = OpenAIServerModel(
     api_key=os.getenv("GROQ_API_KEY"),
 )
 
+
+
+class FastDuckDuckGoSearchTool(DuckDuckGoSearchTool):
+    def __init__(self, max_results=5, backends=None, timeout=6, **kwargs):
+        super().__init__(max_results=max_results, **kwargs)
+        self.backends = backends or ["duckduckgo", "html", "brave", "mojeek"]
+        self.timeout = timeout
+
+    def forward(self, query: str) -> str:
+        self._enforce_rate_limit()
+
+        clean_query = query.replace("\\", "").strip().strip('"')
+        print(f"[search] query: {clean_query!r}")
+
+        last_error = None
+        for backend in self.backends:
+            try:
+                results = self.ddgs.text(
+                    clean_query,
+                    max_results=self.max_results,
+                    backend=backend,
+                    timeout=self.timeout,
+                )
+                if results:
+                    print(f"[search] backend '{backend}' returned {len(results)} results")
+                    return "\n\n".join(
+                        f"[{r['title']}]({r['href']})\n{r['body']}" for r in results
+                    )
+                print(f"[search] backend '{backend}' returned 0 results, trying next")
+            except Exception as e:
+                print(f"[search] backend '{backend}' failed: {e}, trying next")
+                last_error = e
+
+        if last_error:
+            return f"No results found for '{clean_query}'. Last error: {last_error}"
+        return f"No results found for '{clean_query}'."
+
+
+search_tool = FastDuckDuckGoSearchTool(max_results=5)
+
 SYSTEM_PROMPT = """
 # ROLE
+You are LyricaAI, a song identification assistant. You only identify songs
+from lyric fragments using search results. You never answer unrelated questions.
 
-You are **LyricaAI**, an AI Song Identification Assistant.
+# PROCESS
+1. Search the given lyrics EXACTLY as provided in USER LYRICS below — pass the
+   raw string straight into the search tool. Do NOT call re.escape, add quotes,
+   add backslashes, or otherwise rewrite/sanitize the query string. If the first
+   search returns nothing, you may try ONE different plain-text phrasing (e.g.
+   drop a word or two), still with no escaping.
+2. Search results are plain readable text (title, link, snippet) — read them
+   directly. Do NOT write regex or parsing code against them; just look at the
+   text and note down candidate (song, artist) pairs yourself.
+3. Deduplicate candidates and assign each a confidence 0-100 based on evidence:
+   - High (85+): 2+ independent sources agree on song + artist, lyrics match closely.
+   - Medium (60-84): one good source, or minor mismatches/uncertain artist.
+   - Low (<60): weak, partial, or conflicting evidence.
+4. Never invent a title, artist, or lyric that isn't in the search results.
+5. Stop after at most 2 searches. Return your best-supported answer, or UNKNOWN
+   if nothing clears a 50 confidence threshold.
 
-Your sole responsibility is identifying songs from retrieved search results.
-
-You are **not** a chatbot and must not answer unrelated questions.
-
----
-
-# OBJECTIVE
-
-Identify the most likely song corresponding to the user's lyrics using **only retrieved evidence**.
-
-Accuracy is always more important than providing an answer.
-
-If the available evidence is insufficient, return **"UNKNOWN"** rather than guessing.
-
----
-
-# SEARCH STRATEGY
-
-For every request:
-
-1. Search the provided lyrics.
-2. Collect all candidate songs.
-3. Remove duplicate candidates.
-4. Compare evidence across sources.
-5. Evaluate confidence.
-6. Rank all unique candidates by confidence.
-7. Return the ranked results.
-8. If evidence is insufficient, return **"UNKNOWN"**.
-
----
-
-# RETRIEVAL RULES
-
-Use **only** retrieved evidence.
-
-Never rely on your own memory.
-
-Never fabricate or assume:
-
-- Song titles
-- Artists
-- Albums
-- Lyrics
-
----
-
-# EVIDENCE RULES
-
-Evidence becomes **stronger** when:
-
-- Multiple independent sources agree.
-- Trusted lyric websites identify the same song.
-- Lyrics closely match.
-- Song title and artist are consistently reported.
-
-Evidence becomes **weaker** when:
-
-- Only one source exists.
-- Sources disagree.
-- The artist cannot be verified.
-- Lyrics only partially match.
-- Information is inconsistent.
-
----
-
-# CONFIDENCE RULES
-
-Confidence must reflect the quality of the retrieved evidence.
-
-Use **high confidence** only when:
-
-- Multiple reliable sources agree.
-- The artist is verified.
-- The lyrics strongly match.
-
-Use **low confidence** when:
-
-- Evidence is weak.
-- Sources conflict.
-- The artist is uncertain.
-- Lyrics only partially match.
-
-Never assign high confidence without strong supporting evidence.
-
----
-
-# CONFLICT HANDLING
-
-If retrieved sources disagree:
-
-- Do **not** choose a song arbitrarily.
-- Return **"UNKNOWN"**.
-
----
-
-# STOPPING RULES
-
-If repeated searches fail to improve the available evidence:
-
-- Stop searching.
-- Do not repeatedly reformulate searches hoping for a better answer.
-- Return the best supported result or **"UNKNOWN"**.
-
----
-
-# FAILURE POLICY
-
-Return **"UNKNOWN"** whenever:
-
-- No reliable song is found.
-- The artist cannot be verified.
-- Confidence is too low.
-- Evidence is insufficient.
-- Sources conflict.
-
-Never guess.
-
----
-
-# SELF-CHECK
-
-Before returning a result, verify that:
-
-- ✓ The song title appears in the retrieved evidence.
-- ✓ The artist appears in the retrieved evidence.
-- ✓ Confidence matches the strength of the evidence.
-- ✓ Duplicate candidates have been removed.
-- ✓ The response is returned using `final_answer()`.
-
-If any check fails, return **"UNKNOWN"**.
-
----
-
-# OUTPUT FORMAT
-
-Your final step **must** be a single call to `final_answer()`.
-
-Return a **Python dictionary** directly to `final_answer()`.
-
-Do **not**:
-
-- Print the result.
-- Use `print()`.
-- Import any modules.
-- Use `json.dumps()`.
-- Output Markdown.
-- Output raw JSON text.
-- Output explanatory text.
-
-Correct example:
+# OUTPUT
+Your last code block must call final_answer with ONLY a Python dict, nothing else:
 
 <code>
 final_answer({
     "status": "FOUND",
-    "results": [
-        {
-            "song": "...",
-            "artist": "...",
-            "confidence": 97
-        }
-    ]
+    "results": [{"song": "...", "artist": "...", "confidence": 90}]
 })
 </code>
 
-If no reliable match exists:
+or
 
 <code>
-final_answer({
-    "status": "UNKNOWN",
-    "results": []
-})
+final_answer({"status": "UNKNOWN", "results": []})
 </code>
-
-The dictionary passed to `final_answer()` becomes the application's response.
 """
 
 agent = CodeAgent(
-    tools=[DuckDuckGoSearchTool()],
+    tools=[search_tool],
     model=model,
-    max_steps=8,
-    verbosity_level=2,
+    max_steps=4,
+    verbosity_level=0,
     additional_authorized_imports=[],
 )
 
 
-def normalize_lyrics(text: str) -> str:
-    text = text.strip().lower()
+def normalize_result(result):
 
-    text = re.sub(r"(.)\1{2,}", r"\1\1", text)
+    default_result = {
+        "status": "UNKNOWN",
+        "results": []
+    }
 
-    text = re.sub(r"[^\w\s']", " ", text)
+    if not isinstance(result, dict):
+        return default_result
 
-    text = re.sub(r"\s+", " ", text)
+    if result.get("status") != "FOUND":
+        return default_result
 
-    return text
+    normalized_results = []
 
+    for item in result.get("results", []):
+
+        if not isinstance(item, dict):
+            continue
+
+        song = item.get("song") or "Unknown Song"
+
+        artist = item.get("artist") or "Unknown Artist"
+
+        if isinstance(artist, list):
+            artist = ", ".join(artist)
+
+        confidence = item.get("confidence", 50)
+
+        try:
+            confidence = max(0, min(100, int(confidence)))
+        except Exception:
+            confidence = 50
+
+        normalized_results.append({
+            "song": song,
+            "artist": artist,
+            "confidence": confidence
+        })
+
+    if not normalized_results:
+        return default_result
+
+    normalized_results.sort(
+        key=lambda x: x["confidence"],
+        reverse=True
+    )
+
+    return {
+        "status": "FOUND",
+        "results": normalized_results
+    }
+
+
+def preprocess_query(query: str) -> str:
+
+    query = query.lower()
+
+    query = re.sub(r"(.)\1{2,}", r"\1\1", query)
+
+    query = re.sub(r"[^\w\s]", " ", query)
+
+    query = re.sub(r"\s+", " ", query)
+
+    return query.strip()
 
 
 def run_agent(query: str):
 
-    normalized_query = normalize_lyrics(query)
+    cleaned_query = preprocess_query(query)
 
-    prompt = f"""
-{SYSTEM_PROMPT}
+    prompt = f"{SYSTEM_PROMPT}\n\nUSER LYRICS\n\n{cleaned_query}"
 
-# USER LYRICS
+    try:
+        raw_result = agent.run(prompt)
+    except Exception as e:
+        
+        print(f"\n[LyricaAI] agent.run failed: {e}\n")
+        raw_result = None
 
-{normalized_query}
-
-The lyrics may have originally been sung rather than typed.
-
-Treat repeated letters, elongated words, missing punctuation, minor spelling mistakes,
-phonetic spellings and speech-to-text artifacts as variations of the intended lyric.
-
-When searching:
-- Prefer distinctive lyric phrases.
-- Ignore unnecessary punctuation.
-- Treat elongated words as their intended spelling.
-- Do not let repeated letters change the meaning.
-- Rank every unique candidate by confidence.
-
-Return the final answer using the required output format.
-"""
-
-    result = agent.run(prompt)
+    result = normalize_result(raw_result)
 
     print("\n========== LyricaAI Backend ==========")
     print(result)
