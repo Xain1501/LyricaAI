@@ -23,7 +23,8 @@ LyricaAI demonstrates how modern LLM agents can be combined with search tools, p
 
 # 📸 Demo
 
-> Demo GIF / Screenshot Coming Soon
+<img width="957" height="981" alt="image" src="https://github.com/user-attachments/assets/6687d574-b06d-4576-81a6-0fa65acd975c" />
+
 
 ---
 
