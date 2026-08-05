@@ -562,3 +562,11 @@ LyricaAI was developed as an exploration of AI agents, web search, speech-to-tex
 Current release focus:
 
 > **Multimodal lyric input + multilingual search + ranked song identification**
+
+
+## 🖥️ Frontend Preview
+![LyricaAI Frontend](assets/LyricaAiUI_1.png)
+
+![LyricaAI Frontend](assets/LyricaAiUI_2.png)
+
+![LyricaAI Results](assets/LyricaAiUI_3.png)
