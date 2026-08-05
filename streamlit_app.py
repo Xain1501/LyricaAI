@@ -1,4 +1,5 @@
 import streamlit as st
+import urllib.parse
 from agent import run_agent, transcribe_audio, TranscriptionError
 
 MAX_CHARS = 250
@@ -172,6 +173,12 @@ if search:
 
                 medal = medals[index] if index < 3 else f"#{index + 1}"
 
+                youtube_query = f"{song['song']} {song['artist']}"
+                youtube_url = (
+                    "https://www.youtube.com/results?search_query="
+                    + urllib.parse.quote_plus(youtube_query)
+                )
+
                 with st.container(border=True):
 
                     left, right = st.columns([5, 1])
@@ -189,6 +196,12 @@ if search:
                     st.progress(confidence / 100)
 
                     st.markdown(f"**{badge} {label}**")
+
+                    st.link_button(
+                        "🎬 Find on YouTube",
+                        youtube_url,
+                        use_container_width=True
+                    )
 
                     if index == 0:
                         st.success("Top Recommendation")
@@ -216,5 +229,3 @@ if search:
 st.divider()
 
 st.caption("LyricaAI v1.2 • Built by Zain Saqib")
-
-

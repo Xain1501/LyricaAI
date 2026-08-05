@@ -437,7 +437,4 @@ def run_agent(query: str):
     print(result)
     print("======================================\n")
 
-    return 
-
-# Haan yaad hai wo dosti ka har maza
-# Muhabbatain, wo ronaqain, wo mastiyan
+    return result
