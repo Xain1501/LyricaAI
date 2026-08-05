@@ -132,7 +132,7 @@ class TranscriptionError(Exception):
     results, which are surfaced to the user instead of blocked."""
 
 
-def transcribe_audio(audio_bytes: bytes, filename: str = "clip.wav") -> dict:
+def transcribe_audio(audio_bytes: bytes, filename: str = "clip.wav", language: str = None) -> dict:
     """
     Send a recorded audio clip to Groq's Whisper endpoint. Returns a dict:
         {"text": str, "low_confidence": bool}
@@ -140,6 +140,15 @@ def transcribe_audio(audio_bytes: bytes, filename: str = "clip.wav") -> dict:
     prompt the user to double check the text, not a reason to discard it —
     even a rough guess is often still useful to the downstream search.
     Raises TranscriptionError only when there's truly nothing to work with.
+
+    `language`: optional ISO-639-1 code (e.g. "en", "hi", "ur", "pa", "es").
+    Whisper's auto language-detection runs off the first ~30s of audio; on
+    short clips (a few seconds) there's barely enough signal for it to guess
+    right, and it tends to default toward English. A wrong guess doesn't
+    just mistranslate — it forces the model to spell foreign-language words
+    using the wrong language's phonetics, turning real words into gibberish.
+    Passing the language explicitly when known fixes this and is also
+    faster. Leave as None to let Whisper auto-detect.
     """
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
@@ -148,20 +157,24 @@ def transcribe_audio(audio_bytes: bytes, filename: str = "clip.wav") -> dict:
     if not audio_bytes:
         raise TranscriptionError("No audio data received.")
 
+    request_data = {
+        "model": TRANSCRIPTION_MODEL,
+        "response_format": "verbose_json",
+        "temperature": 0,
+        # NOTE: deliberately no "prompt" field. Whisper's prompt
+        # param biases vocabulary/spelling, it is NOT an instruction
+        # the model follows. On weak/ambiguous audio it can
+        # hallucinate by echoing prompt text back verbatim.
+    }
+    if language:
+        request_data["language"] = language
+
     try:
         response = requests.post(
             GROQ_TRANSCRIPTION_URL,
             headers={"Authorization": f"Bearer {api_key}"},
             files={"file": (filename, audio_bytes, "audio/wav")},
-            data={
-                "model": TRANSCRIPTION_MODEL,
-                "response_format": "verbose_json",
-                "temperature": 0,
-                # NOTE: deliberately no "prompt" field. Whisper's prompt
-                # param biases vocabulary/spelling, it is NOT an instruction
-                # the model follows. On weak/ambiguous audio it can
-                # hallucinate by echoing prompt text back verbatim.
-            },
+            data=request_data,
             timeout=30,
         )
         response.raise_for_status()
@@ -269,9 +282,145 @@ def preprocess_query(query: str) -> str:
     return query.strip()
 
 
+# ---------------------------------------------------------------------------
+# Universal Latin-script transliteration.
+#
+# The song-lyric search ecosystem is overwhelmingly Latin-script, even for
+# songs whose actual language isn't (Hindi/Urdu/Arabic lyrics are almost
+# always searched/indexed in Romanized form online). Whisper transcribes in
+# whatever script matches the detected language, so Hindi audio comes back
+# in Devanagari, Urdu in Nastaliq, etc. — a search engine tuned for how
+# people actually type these lyrics online won't match well against that.
+#
+# This step is transliteration ONLY, never translation:
+#   - Spanish/English/French/Portuguese (already Latin) -> passed through
+#     untouched, no LLM call, no cost.
+#   - Hindi/Urdu/Arabic/Russian/etc. (non-Latin) -> one narrow LLM call that
+#     converts sound to Latin letters, preserving what was actually said.
+# It must NOT "fix" or standardize spelling into some canonical
+# Romanization scheme, and must NOT translate meaning into English.
+# ---------------------------------------------------------------------------
+
+_NON_LATIN_SCRIPT_RANGES = [
+    (0x0370, 0x03FF),  # Greek
+    (0x0400, 0x04FF),  # Cyrillic
+    (0x0590, 0x05FF),  # Hebrew
+    (0x0600, 0x06FF),  # Arabic
+    (0x0700, 0x074F),  # Syriac
+    (0x0750, 0x077F),  # Arabic Supplement
+    (0x0900, 0x097F),  # Devanagari (Hindi, Marathi, ...)
+    (0x0980, 0x09FF),  # Bengali
+    (0x0A00, 0x0A7F),  # Gurmukhi (Punjabi)
+    (0x0A80, 0x0AFF),  # Gujarati
+    (0x0B00, 0x0B7F),  # Oriya
+    (0x0B80, 0x0BFF),  # Tamil
+    (0x0C00, 0x0C7F),  # Telugu
+    (0x0C80, 0x0CFF),  # Kannada
+    (0x0D00, 0x0D7F),  # Malayalam
+    (0x0E00, 0x0E7F),  # Thai
+    (0x3040, 0x30FF),  # Hiragana / Katakana
+    (0x4E00, 0x9FFF),  # CJK Unified Ideographs
+    (0xAC00, 0xD7A3),  # Hangul
+    (0xFB50, 0xFDFF),  # Arabic Presentation Forms-A
+    (0xFE70, 0xFEFF),  # Arabic Presentation Forms-B
+]
+
+
+def _is_non_latin_char(ch: str) -> bool:
+    cp = ord(ch)
+    return any(lo <= cp <= hi for lo, hi in _NON_LATIN_SCRIPT_RANGES)
+
+
+def _needs_transliteration(text: str) -> bool:
+    """True if the text is predominantly non-Latin script. Accented Latin
+    (é, ñ, ü, ã, ç, ...) counts as already-Latin, so Spanish/French/
+    Portuguese/etc. correctly skip this entirely."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+    non_latin_count = sum(1 for c in letters if _is_non_latin_char(c))
+    return (non_latin_count / len(letters)) > 0.3
+
+
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+TRANSLITERATION_SYSTEM_PROMPT = """
+You are a transliteration engine. You convert text into Latin/Roman script
+based on how it sounds. You are NOT a translator.
+
+Rules:
+1. Transliterate the sounds, do not translate the meaning. The output must
+   represent the same words being spoken, just in Latin letters — never
+   English meaning of those words.
+2. Use simple, natural phonetic spelling — the kind an ordinary person
+   would type casually online. Do NOT use academic transliteration systems
+   with diacritics (no ā, ī, ṇ, ṣ, etc.) and do NOT "correct" or
+   standardize the spelling into one official Romanization scheme.
+3. Preserve word order, word boundaries, and repetition exactly as given.
+4. Output ONLY the transliterated text. No explanation, no quotes, no
+   preamble, nothing else.
+
+Example:
+Input: तुम ही हो
+Output: tum hi ho
+
+Example:
+Input: تم سے ہی دن ہوتا ہے
+Output: tum se hi din hota hai
+""".strip()
+
+
+def transliterate_to_latin(text: str) -> str:
+    """Best-effort transliteration via a single narrow LLM call. Fails open
+    (returns the original text) on any error, since a search on the
+    original script is better than no search at all."""
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        return text
+
+    try:
+        response = requests.post(
+            GROQ_CHAT_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": os.getenv("MODEL_ID"),
+                "messages": [
+                    {"role": "system", "content": TRANSLITERATION_SYSTEM_PROMPT},
+                    {"role": "user", "content": text},
+                ],
+                "temperature": 0,
+                "max_tokens": 150,
+            },
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json()
+        out = (data["choices"][0]["message"]["content"] or "").strip()
+        return out if out else text
+    except Exception as e:
+        print(f"[transliterate] failed, falling back to original text: {e}")
+        return text
+
+
+def to_latin_query(text: str) -> str:
+    """Entry point: pass Latin-script text through untouched (no cost),
+    transliterate non-Latin script text to a searchable Latin form."""
+    if not text or not _needs_transliteration(text):
+        return text
+
+    latin_text = transliterate_to_latin(text)
+    print(f"[transliterate] {text!r} -> {latin_text!r}")
+    return latin_text
+
+
 def run_agent(query: str):
 
-    cleaned_query = preprocess_query(query)
+    latin_query = to_latin_query(query)
+
+    cleaned_query = preprocess_query(latin_query)
 
     prompt = f"{SYSTEM_PROMPT}\n\nUSER LYRICS\n\n{cleaned_query}"
 
@@ -288,4 +437,7 @@ def run_agent(query: str):
     print(result)
     print("======================================\n")
 
-    return result
+    return 
+
+# Haan yaad hai wo dosti ka har maza
+# Muhabbatain, wo ronaqain, wo mastiyan
