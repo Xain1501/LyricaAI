@@ -1,286 +1,549 @@
 # 🎵 LyricaAI
 
-An AI-powered lyric search agent that identifies songs from partial or remembered lyrics using intelligent web search, prompt-engineered reasoning, and confidence-based ranking.
+**AI-powered song identification from lyrics, singing, and remembered fragments.**
 
-LyricaAI demonstrates how modern LLM agents can be combined with search tools, preprocessing pipelines, structured outputs, and prompt guardrails to build a production-oriented AI application.
-
----
-
-# ✨ Features
-
-* 🎵 Identify songs from remembered or partial lyrics
-* 🌐 AI-powered lyric search using DuckDuckGo
-* 🧠 Prompt-engineered AI agent with strict guardrails
-* 📊 Confidence-based ranking of candidate songs
-* 🧹 Automatic lyric preprocessing for noisy user input
-* ⚡ Fast multi-backend search fallback
-* 🛡️ Safe structured outputs for frontend integration
-* 🎨 Interactive Streamlit interface
-* 🔄 Automatic response normalization and validation
-* ❓ Graceful fallback when no reliable match is found
+LyricaAI helps users identify songs when they remember only part of a lyric. Instead of requiring an exact song title or artist, users can provide the lyrics they remember, sing or speak them into a microphone, and let an AI-powered search and ranking pipeline find the most likely matches.
 
 ---
 
-# 📸 Demo
+## ✨ What LyricaAI Does
 
-<img width="957" height="981" alt="image" src="https://github.com/user-attachments/assets/6687d574-b06d-4576-81a6-0fa65acd975c" />
+LyricaAI accepts two forms of input:
 
+* ✍️ **Typed lyrics** — enter the lyrics you remember.
+* 🎤 **Voice input** — sing, hum, or speak a lyric fragment into the microphone.
+
+The system then:
+
+1. Processes the user's lyric input.
+2. Transcribes voice input when necessary.
+3. Converts non-Latin scripts into searchable Latin/Roman text when necessary.
+4. Searches the web for matching lyric fragments.
+5. Collects potential song and artist candidates.
+6. Removes duplicate candidates.
+7. Evaluates the available evidence.
+8. Assigns confidence scores.
+9. Ranks multiple possible songs.
+10. Provides a direct YouTube search for each identified song.
+
+The goal is not simply to return the first search result, but to compare available evidence and present the user with ranked possibilities.
 
 ---
 
-# 🏗️ System Architecture
+# 🚀 Current Version — v1.2
+
+v1.2 expands LyricaAI from a basic lyric-search prototype into a multimodal song identification tool.
+
+### 🎤 Voice Input
+
+Users can record themselves singing, humming, or speaking remembered lyrics.
+
+The recording is sent to Groq's hosted Whisper API using:
 
 ```text
-             User Input
-                  │
-                  ▼
-        Lyric Preprocessing
-                  │
-                  ▼
-        CodeAgent (SmolAgents)
-                  │
-                  ▼
-     Custom DuckDuckGo Search Tool
-                  │
-                  ▼
-     Candidate Evidence Collection
-                  │
-                  ▼
- Confidence Evaluation & Ranking
-                  │
-                  ▼
-      Result Normalization Layer
-                  │
-                  ▼
-        Streamlit User Interface
+whisper-large-v3
+```
+
+The transcription is returned to the application and displayed to the user so they can correct any mistakes before searching.
+
+The application also evaluates Whisper's segment-level signals to identify potentially low-confidence transcriptions.
+
+Importantly, low-confidence transcription does **not** automatically prevent searching. The user is allowed to review and edit the transcription first.
+
+---
+
+### 🌍 Multilingual Search
+
+A major limitation of lyric searching is that the language used in speech and the way lyrics are indexed online are not always the same.
+
+For example, Hindi or Urdu songs may be transcribed into Devanagari or Nastaliq, while users commonly search for those lyrics using Romanized text.
+
+LyricaAI therefore detects predominantly non-Latin scripts and performs a transliteration step before searching.
+
+The process is:
+
+```text
+Voice
+  ↓
+Whisper transcription
+  ↓
+Detected script
+  ↓
+Latin/Roman transliteration when necessary
+  ↓
+Search preprocessing
+  ↓
+Web search
+```
+
+This is **transliteration, not translation**.
+
+The objective is to preserve the original words and convert their representation into a form that better matches how lyrics are commonly searched online.
+
+Latin-script languages such as English, Spanish, French, and Portuguese bypass this additional step.
+
+---
+
+### 🔎 Search
+
+LyricaAI uses a custom `FastDuckDuckGoSearchTool`.
+
+The search tool can attempt multiple available search backends if one fails or returns no results.
+
+The system is intentionally limited to a small number of searches so that identification does not become an unnecessarily long autonomous process.
+
+The current agent is limited to:
+
+```text
+Maximum searches: 2
+Maximum agent steps: 4
+```
+
+This keeps the system focused on song identification rather than allowing the agent to repeatedly reformulate queries indefinitely.
+
+---
+
+### 🧠 Candidate Ranking
+
+LyricaAI does not require a single perfect match.
+
+Multiple candidates can be returned and ranked according to the evidence available in search results.
+
+The current confidence interpretation is:
+
+| Confidence | Meaning                               |
+| ---------- | ------------------------------------- |
+| 85–100     | High-confidence match                 |
+| 60–84      | Medium-confidence match               |
+| 50–59      | Low-confidence but potentially useful |
+| Below 50   | Excluded                              |
+
+Candidates are sorted from highest to lowest confidence.
+
+This allows the application to handle cases where several songs contain similar lyrics instead of arbitrarily presenting one result.
+
+---
+
+### 🎬 YouTube Search
+
+Each identified result includes a **Find on YouTube** button.
+
+The application creates a YouTube search using:
+
+```text
+Song Title + Artist
+```
+
+No YouTube API is required.
+
+The application does not attempt to decide which individual YouTube video is the correct one. Instead, YouTube performs the actual search and lets the user choose the appropriate result.
+
+---
+
+# 🏗️ Architecture
+
+The current architecture is intentionally lightweight.
+
+```text
+                    ┌──────────────────┐
+                    │    Streamlit UI  │
+                    └────────┬─────────┘
+                             │
+              ┌──────────────┴──────────────┐
+              │                             │
+       Typed Lyrics                    Voice Input
+              │                             │
+              │                       Whisper STT
+              │                             │
+              └──────────────┬──────────────┘
+                             │
+                       Lyric Text
+                             │
+                             ▼
+                  Non-Latin Detection
+                             │
+                  ┌──────────┴──────────┐
+                  │                     │
+              Latin text          Non-Latin text
+                  │                     │
+                  │             LLM Transliteration
+                  │                     │
+                  └──────────┬──────────┘
+                             │
+                       Preprocessing
+                             │
+                             ▼
+                    LyricaAI CodeAgent
+                             │
+                             ▼
+                  Fast Search Tool
+                             │
+                             ▼
+                       Search Results
+                             │
+                             ▼
+                  Candidate Evaluation
+                             │
+                             ▼
+                    Confidence Ranking
+                             │
+                             ▼
+                    Streamlit Result Cards
+                             │
+                             ▼
+                    YouTube Search Links
 ```
 
 ---
 
-# 🚀 Tech Stack
+# 🧩 Technology Stack
 
-## AI
-
-* SmolAgents
-* Groq API
-* Llama 3.3 70B
-* Prompt Engineering
-
-## Backend
-
-* Python
-* DuckDuckGo Search
-* python-dotenv
-* Regular Expressions (Preprocessing)
-
-## Frontend
+### Frontend
 
 * Streamlit
 
-## Development
+### Agent Framework
 
-* Git
-* GitHub
+* Hugging Face `smolagents`
+* `CodeAgent`
 
----
+### LLM
 
-# 🧠 How It Works
+The project uses an OpenAI-compatible model endpoint through Groq.
 
-1. The user enters remembered lyrics.
-2. Input is cleaned before searching.
-3. Repeated letters are normalized.
-4. Punctuation is removed.
-5. Extra whitespace is removed.
-6. The processed lyrics are sent to an AI CodeAgent.
-7. The agent searches multiple web sources.
-8. Duplicate candidates are removed.
-9. Songs are ranked by confidence.
-10. The backend validates and normalizes the response before returning it to the UI.
+The model is configured through:
 
----
-
-# 🔍 Input Preprocessing
-
-To improve search quality, LyricaAI automatically:
-
-* Converts text to lowercase
-* Normalizes repeated characters
-* Removes punctuation
-* Removes extra whitespace
-
-Example
-
-```text
-Helloooo!!!!      from     the otherrrrr side!!!
-
-↓
-
-helloo from the otherr side
+```env
+MODEL_ID=your-model-id
+GROQ_API_KEY=your-groq-api-key
 ```
 
-This makes lyric searches more tolerant of how users naturally remember or type songs.
+### Speech-to-Text
+
+* Groq Audio Transcriptions API
+* Whisper Large V3
+
+### Search
+
+* DuckDuckGo search
+* Multiple search backends through the custom search tool
+
+### Processing
+
+* Python
+* Regular expressions
+* LLM-assisted transliteration
+
+### External Search
+
+* YouTube search URLs
 
 ---
 
-# 🛡️ AI Guardrails
-
-The agent is instructed to:
-
-* Use only retrieved search evidence
-* Never rely on model memory
-* Never invent artists or song titles
-* Stop searching after a limited number of attempts
-* Rank candidates by confidence
-* Return UNKNOWN when evidence is insufficient
-* Return structured Python dictionaries through `final_answer()`
-
-These guardrails improve reliability while keeping responses predictable for the frontend.
-
----
-
-# 📊 Example Response
-
-```python
-{
-    "status": "FOUND",
-    "results": [
-        {
-            "song": "Baarishein",
-            "artist": "Anuv Jain",
-            "confidence": 98
-        },
-        {
-            "song": "Another Song",
-            "artist": "Another Artist",
-            "confidence": 72
-        }
-    ]
-}
-```
-
----
-
-# 📂 Project Structure
+# 📁 Project Structure
 
 ```text
-LyricaAI
+LyricaAI/
 │
 ├── agent.py
 ├── streamlit_app.py
 ├── requirements.txt
-├── .env
 ├── README.md
+├── .env
 └── .gitignore
+```
+
+### `streamlit_app.py`
+
+Responsible for:
+
+* User interface
+* Typed lyric input
+* Voice recording
+* Displaying transcriptions
+* Input validation
+* Calling the agent
+* Displaying ranked results
+* Confidence indicators
+* YouTube search buttons
+
+### `agent.py`
+
+Responsible for:
+
+* LLM configuration
+* Search tool
+* Search strategy
+* Agent execution
+* Speech-to-text
+* Transcription confidence handling
+* Query preprocessing
+* Multilingual transliteration
+* Result normalization
+* Candidate ranking preparation
+
+---
+
+# 🔐 Environment Variables
+
+Create a `.env` file:
+
+```env
+GROQ_API_KEY=your_groq_api_key
+MODEL_ID=your_model_id
+```
+
+Do not commit `.env` to Git.
+
+Your `.gitignore` should contain:
+
+```gitignore
+.env
+.venv/
+__pycache__/
+*.pyc
 ```
 
 ---
 
 # ⚙️ Installation
 
-Clone the repository.
+Clone the repository:
 
 ```bash
-git clone https://github.com/Xain1501/LyricaAI.git
+git clone <your-repository-url>
 cd LyricaAI
 ```
 
-Create a virtual environment.
-
-```bash
-python -m venv .venv
-```
-
-Activate it.
+Create a virtual environment:
 
 ### Windows
 
-```bash
+```powershell
+python -m venv .venv
 .venv\Scripts\activate
 ```
 
-### Linux / macOS
+Install dependencies:
 
-```bash
-source .venv/bin/activate
-```
-
-Install dependencies.
-
-```bash
+```powershell
 pip install -r requirements.txt
 ```
 
-Create a `.env` file.
+Create your `.env` file and add your Groq credentials.
 
-```env
-MODEL_ID=your_model_name
-GROQ_API_KEY=your_groq_api_key
-```
+Then run:
 
-Run the application.
-
-```bash
+```powershell
 streamlit run streamlit_app.py
 ```
 
 ---
 
-# 📈 Version History
+# 🎯 Design Philosophy
 
-## v1.1
+LyricaAI is built around a simple idea:
 
-### New
+> You should not need to remember a song perfectly to find it.
 
-* Confidence-based song ranking
-* Input preprocessing pipeline
-* Custom DuckDuckGo search tool
-* Multi-backend search fallback
-* Response normalization layer
-* Improved prompt engineering
-* Faster agent execution
-* Better UI and search experience
-* Structured backend responses
-* More robust error handling
+People remember songs differently.
 
-## v1.0
+Someone may:
 
-* Initial MVP
-* AI-powered lyric identification
-* DuckDuckGo search integration
-* Streamlit frontend
+* remember only one line
+* spell words incorrectly
+* repeat letters while typing
+* forget the exact wording
+* sing instead of type
+* remember a song in another language
+* remember a Romanized version of lyrics
+* mix up lyrics from similar songs
+
+The system therefore tries to accommodate imperfect human memory rather than requiring perfectly formatted search queries.
 
 ---
 
-# 🔮 Future Roadmap
+# 🛡️ Reliability
 
-* YouTube integration
-* Spotify integration
-* Album information
-* Artist profiles
-* Lyrics preview
-* Search history
-* Search caching
-* Audio / humming support
-* Multi-language lyric support
-* Mobile-responsive interface
+LyricaAI intentionally avoids treating every search result as fact.
+
+The agent is instructed to:
+
+* Use retrieved evidence.
+* Avoid inventing song titles or artists.
+* Compare multiple sources.
+* Deduplicate candidates.
+* Assign confidence based on available evidence.
+* Return multiple plausible candidates when appropriate.
+* Return `UNKNOWN` when nothing reaches the required confidence threshold.
+
+The application also normalizes malformed model output before it reaches the UI so that missing or incorrectly formatted fields do not directly crash the Streamlit interface.
 
 ---
 
-# 📚 What I Learned
+# 📈 Project Evolution
 
-This project focuses on practical AI engineering rather than simply making LLM API calls.
+## v1.0 — MVP
 
-Key concepts explored include:
+The original MVP focused on proving the core concept:
 
-* Agentic AI workflows
-* Prompt engineering
-* Search tool integration
+```text
+Lyrics
+   ↓
+AI Agent
+   ↓
+Web Search
+   ↓
+Song Identification
+```
+
+The first version established the fundamental LyricaAI workflow and demonstrated that an AI agent could search the web and identify songs from lyric fragments.
+
+---
+
+## v1.1 — Improved Identification
+
+v1.1 focused on making the MVP more reliable and usable.
+
+Major improvements included:
+
+* Query preprocessing
+* Repeated-letter normalization
+* Punctuation normalization
+* Whitespace normalization
+* Better search instructions
+* Multiple candidate results
 * Confidence scoring
-* Input preprocessing
-* Structured outputs
-* Guardrail design
-* Streamlit application development
-* Production-oriented AI architecture
+* Result normalization
+* Safer fallback behavior
+* Reduced agent steps
+* More controlled search behavior
+* Improved Streamlit result presentation
+
+The system moved from simply finding a song to **ranking possible songs based on evidence**.
+
+---
+
+## v1.2 — Multimodal & Multilingual Input
+
+v1.2 added:
+
+* 🎤 Voice input
+* 📝 Editable speech transcription
+* 🧠 Whisper Large V3
+* 🌍 Non-Latin script detection
+* 🔤 Latin/Roman transliteration
+* 🎬 YouTube search links
+* Multiple ranked candidates
+* Improved multilingual lyric searching
+
+The architecture consequently became:
+
+```text
+Human memory
+     ↓
+Text OR Voice
+     ↓
+Lyric representation
+     ↓
+Language/script adaptation
+     ↓
+Search
+     ↓
+Evidence
+     ↓
+Ranking
+     ↓
+Song discovery
+```
+
+---
+
+# 🔮 Possible Future Development
+
+Future versions could expand LyricaAI in several directions.
+
+### v1.3 — Rich Song Information
+
+Potential additions:
+
+* Direct song links
+* Lyrics source links
+* Artist information
+* Album information
+* Release year
+* Music platform links
+* More detailed result cards
+
+---
+
+### v1.4 — Better Audio Understanding
+
+Potential improvements:
+
+* Better handling of humming
+* Longer melodic fragments
+* Background noise reduction
+* Automatic language selection
+* Audio preprocessing
+* Multiple transcription attempts
+* Comparison of transcription candidates
+
+---
+
+### v2.0 — Advanced Song Recognition
+
+A larger architectural expansion could introduce dedicated audio/music recognition rather than relying primarily on speech transcription.
+
+Possible capabilities:
+
+* Melody recognition
+* Humming recognition
+* Audio fingerprinting
+* Instrumental recognition
+* Music similarity search
+* Audio embeddings
+
+This would allow users to identify songs even when they do not remember the lyrics.
+
+---
+
+### Long-Term Possibilities
+
+LyricaAI could eventually become a broader music discovery assistant capable of handling:
+
+```text
+Lyrics
+Singing
+Humming
+Spoken lyrics
+Melody
+Audio clips
+Partial memories
+Multilingual input
+```
+
+while presenting evidence and multiple possible matches rather than pretending that every identification is certain.
+
+---
+
+# 📌 Current Limitations
+
+LyricaAI is still primarily a **lyric-based identification system**.
+
+Voice input is speech-to-text rather than true melody recognition. Whisper can struggle with:
+
+* Very unclear singing
+* Long sustained syllables
+* Heavy background music
+* Poor microphone quality
+* Extremely short clips
+* Strongly accented or unfamiliar speech
+* Lyrics that differ significantly from the transcription
+
+Multilingual transliteration improves search compatibility but does not guarantee that the transcription itself is correct.
+
+Search quality also depends on what lyric information is available and indexed on the public web.
 
 ---
 
@@ -288,12 +551,14 @@ Key concepts explored include:
 
 **Zain Saqib**
 
-Computer Science Student • AI Engineer • Backend Developer
-
-GitHub: https://github.com/Xain1501
+LyricaAI was developed as an exploration of AI agents, web search, speech-to-text, multilingual processing, and practical human-centered AI interfaces.
 
 ---
 
-# 📄 License
+# 📜 Version
 
-This project is licensed under the MIT License.
+**LyricaAI v1.2**
+
+Current release focus:
+
+> **Multimodal lyric input + multilingual search + ranked song identification**
