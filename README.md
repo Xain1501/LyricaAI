@@ -12,7 +12,7 @@ LyricaAI helps users identify songs when they remember only part of a lyric. Ins
 LyricaAI accepts two forms of input:
 
 * ✍️ **Typed lyrics** — enter the lyrics you remember.
-* 🎤 **Voice input** — sing, hum, or speak a lyric fragment into the microphone.
+* 🎤 **Voice input** — sing or speak a lyric fragment into the microphone.
 
 The system then:
 
