@@ -1,3 +1,4 @@
+
 # 🎵 LyricaAI
 
 **AI-powered song identification from lyrics, singing, and remembered fragments.**
@@ -30,11 +31,24 @@ The goal is not simply to return the first search result, but to compare availab
 
 ---
 
-# 🚀 Current Version — v1.2
+# 🚀 Current Version — v1.3
 
-v1.2 expands LyricaAI from a basic lyric-search prototype into a multimodal song identification tool.
+v1.3 adds Docker support to LyricaAI, making the application runnable in an isolated and reproducible container environment.
 
-### 🎤 Voice Input
+The current release combines:
+
+* Typed lyric identification
+* Voice input
+* Speech-to-text transcription
+* Multilingual transliteration
+* Web-based lyric search
+* Evidence-based candidate ranking
+* YouTube search links
+* Docker containerization
+
+---
+
+# 🎤 Voice Input
 
 Users can record themselves singing, humming, or speaking remembered lyrics.
 
@@ -42,7 +56,7 @@ The recording is sent to Groq's hosted Whisper API using:
 
 ```text
 whisper-large-v3
-```
+````
 
 The transcription is returned to the application and displayed to the user so they can correct any mistakes before searching.
 
@@ -52,7 +66,7 @@ Importantly, low-confidence transcription does **not** automatically prevent sea
 
 ---
 
-### 🌍 Multilingual Search
+# 🌍 Multilingual Search
 
 A major limitation of lyric searching is that the language used in speech and the way lyrics are indexed online are not always the same.
 
@@ -84,7 +98,7 @@ Latin-script languages such as English, Spanish, French, and Portuguese bypass t
 
 ---
 
-### 🔎 Search
+# 🔎 Search
 
 LyricaAI uses a custom `FastDuckDuckGoSearchTool`.
 
@@ -103,7 +117,7 @@ This keeps the system focused on song identification rather than allowing the ag
 
 ---
 
-### 🧠 Candidate Ranking
+# 🧠 Candidate Ranking
 
 LyricaAI does not require a single perfect match.
 
@@ -124,7 +138,7 @@ This allows the application to handle cases where several songs contain similar 
 
 ---
 
-### 🎬 YouTube Search
+# 🎬 YouTube Search
 
 Each identified result includes a **Find on YouTube** button.
 
@@ -137,6 +151,47 @@ Song Title + Artist
 No YouTube API is required.
 
 The application does not attempt to decide which individual YouTube video is the correct one. Instead, YouTube performs the actual search and lets the user choose the appropriate result.
+
+---
+
+# 🐳 Docker
+
+LyricaAI can also be run using Docker.
+
+Docker packages the application and its Python dependencies into a container, allowing the project to run without manually configuring the Python environment.
+
+### Build the Docker image
+
+From the project directory:
+
+```powershell
+docker build -t lyricaai .
+```
+
+### Run the container
+
+```powershell
+docker run --rm --env-file .env -p 8501:8501 lyricaai
+```
+
+Then open:
+
+```text
+http://localhost:8501
+```
+
+The `.env` file is supplied to the container at runtime so API credentials are not included in the Docker image.
+
+### Docker Files
+
+```text
+Dockerfile
+.dockerignore
+```
+
+`Dockerfile` defines the Python environment, installs the required dependencies, copies the application files, and starts the Streamlit application.
+
+`.dockerignore` prevents unnecessary files such as the local virtual environment, Git files, caches, and environment variables from being included in the Docker build context.
 
 ---
 
@@ -238,6 +293,12 @@ GROQ_API_KEY=your-groq-api-key
 
 * YouTube search URLs
 
+### Containerization
+
+* Docker
+* Docker image
+* Docker container
+
 ---
 
 # 📁 Project Structure
@@ -245,13 +306,22 @@ GROQ_API_KEY=your-groq-api-key
 ```text
 LyricaAI/
 │
+├── assets/
+│   ├── LyricaAiUI_1.png
+│   ├── LyricaAiUI_2.png
+│   └── LyricaAiUI_3.png
+│
 ├── agent.py
 ├── streamlit_app.py
+├── Dockerfile
+├── .dockerignore
 ├── requirements.txt
 ├── README.md
 ├── .env
 └── .gitignore
 ```
+
+> `.env` is used locally for API credentials and should never be committed to Git.
 
 ### `streamlit_app.py`
 
@@ -282,6 +352,19 @@ Responsible for:
 * Result normalization
 * Candidate ranking preparation
 
+### `Dockerfile`
+
+Responsible for:
+
+* Defining the container environment
+* Installing Python dependencies
+* Copying the application into the image
+* Starting the Streamlit application
+
+### `.dockerignore`
+
+Controls which local files are excluded from the Docker build context.
+
 ---
 
 # 🔐 Environment Variables
@@ -308,6 +391,8 @@ __pycache__/
 
 # ⚙️ Installation
 
+## Option 1 — Local Python Environment
+
 Clone the repository:
 
 ```bash
@@ -315,7 +400,7 @@ git clone <your-repository-url>
 cd LyricaAI
 ```
 
-Create a virtual environment:
+Create a virtual environment.
 
 ### Windows
 
@@ -337,6 +422,30 @@ Then run:
 ```powershell
 streamlit run streamlit_app.py
 ```
+
+---
+
+## Option 2 — Docker
+
+Make sure Docker Desktop is running, then:
+
+```powershell
+docker build -t lyricaai .
+```
+
+Run:
+
+```powershell
+docker run --rm --env-file .env -p 8501:8501 lyricaai
+```
+
+Open:
+
+```text
+http://localhost:8501
+```
+
+The Docker image contains the application's Python dependencies, so a local Python virtual environment is not required for the containerized version.
 
 ---
 
@@ -459,11 +568,53 @@ Song discovery
 
 ---
 
+## v1.3 — Docker Support
+
+v1.3 adds containerized execution to the existing LyricaAI application.
+
+Major additions include:
+
+* 🐳 Docker containerization
+* Reproducible application environment
+* Docker image for LyricaAI
+* `.dockerignore` for a cleaner build context
+* Containerized dependency installation
+* Runtime environment-variable configuration
+* Streamlit application exposed through port `8501`
+
+The application can now be run either through a local Python virtual environment or as a Docker container.
+
+```text
+Local Python
+    ↓
+Virtual Environment
+    ↓
+Dependencies
+    ↓
+Streamlit
+```
+
+or:
+
+```text
+Dockerfile
+    ↓
+Docker Image
+    ↓
+Docker Container
+    ↓
+Streamlit
+    ↓
+LyricaAI
+```
+
+---
+
 # 🔮 Possible Future Development
 
 Future versions could expand LyricaAI in several directions.
 
-### v1.3 — Rich Song Information
+### Rich Song Information
 
 Potential additions:
 
@@ -475,9 +626,7 @@ Potential additions:
 * Music platform links
 * More detailed result cards
 
----
-
-### v1.4 — Better Audio Understanding
+### Better Audio Understanding
 
 Potential improvements:
 
@@ -489,9 +638,7 @@ Potential improvements:
 * Multiple transcription attempts
 * Comparison of transcription candidates
 
----
-
-### v2.0 — Advanced Song Recognition
+### Advanced Song Recognition
 
 A larger architectural expansion could introduce dedicated audio/music recognition rather than relying primarily on speech transcription.
 
@@ -503,27 +650,6 @@ Possible capabilities:
 * Instrumental recognition
 * Music similarity search
 * Audio embeddings
-
-This would allow users to identify songs even when they do not remember the lyrics.
-
----
-
-### Long-Term Possibilities
-
-LyricaAI could eventually become a broader music discovery assistant capable of handling:
-
-```text
-Lyrics
-Singing
-Humming
-Spoken lyrics
-Melody
-Audio clips
-Partial memories
-Multilingual input
-```
-
-while presenting evidence and multiple possible matches rather than pretending that every identification is certain.
 
 ---
 
@@ -545,28 +671,35 @@ Multilingual transliteration improves search compatibility but does not guarante
 
 Search quality also depends on what lyric information is available and indexed on the public web.
 
+The YouTube feature performs a YouTube search rather than selecting or verifying a specific video.
+
 ---
 
 # 👨‍💻 Author
 
 **Zain Saqib**
 
-LyricaAI was developed as an exploration of AI agents, web search, speech-to-text, multilingual processing, and practical human-centered AI interfaces.
+LyricaAI was developed as an exploration of AI agents, web search, speech-to-text, multilingual processing, Docker containerization, and practical human-centered AI interfaces.
 
 ---
 
 # 📜 Version
 
-**LyricaAI v1.2**
+**LyricaAI v1.3**
 
 Current release focus:
 
-> **Multimodal lyric input + multilingual search + ranked song identification**
+> **Multimodal lyric input + multilingual search + ranked song identification + Docker containerization**
 
+---
 
 ## 🖥️ Frontend Preview
+
 ![LyricaAI Frontend](assets/LyricaAiUI_1.png)
 
 ![LyricaAI Frontend](assets/LyricaAiUI_2.png)
 
 ![LyricaAI Results](assets/LyricaAiUI_3.png)
+
+```
+
